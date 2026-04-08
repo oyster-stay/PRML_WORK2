@@ -1,0 +1,330 @@
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import AdaBoostClassifier
+from sklearn.svm import SVC
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
+
+
+np.random.seed(42)
+
+plt.rcParams["figure.figsize"] = (10, 6)
+plt.rcParams["axes.titlesize"] = 13
+plt.rcParams["axes.labelsize"] = 11
+plt.rcParams["legend.fontsize"] = 10
+plt.rcParams["font.size"] = 10
+
+SAVE_DIR = "figures"
+os.makedirs(SAVE_DIR, exist_ok=True)
+
+
+
+# 生成数据
+
+def make_moons_3d(n_samples=500, noise=0.1, random_state=None):
+
+    rng = np.random.default_rng(random_state)
+
+    t = np.linspace(0, 2 * np.pi, n_samples)
+    x = 1.5 * np.cos(t)
+    y = np.sin(t)
+    z = np.sin(2 * t)
+
+    X0 = np.column_stack([x, y, z])          # C0
+    X1 = np.column_stack([-x, y - 1, -z])    # C1
+
+    X = np.vstack([X0, X1])
+    labels = np.hstack([np.zeros(n_samples), np.ones(n_samples)])
+
+    X += rng.normal(scale=noise, size=X.shape)
+    return X, labels
+
+
+
+# 生成训练集和测试集
+
+# 训练集：1000个样本 => 每类500
+X_train, y_train = make_moons_3d(n_samples=500, noise=0.2, random_state=42)
+
+# 测试集：500个样本 => 每类250
+X_test, y_test = make_moons_3d(n_samples=250, noise=0.2, random_state=123)
+
+print("Training set shape:", X_train.shape, y_train.shape)
+print("Test set shape:", X_test.shape, y_test.shape)
+
+
+
+# 可视化
+
+fig = plt.figure(figsize=(14, 6))
+
+ax1 = fig.add_subplot(121, projection='3d')
+ax1.scatter(X_train[:, 0], X_train[:, 1], X_train[:, 2], c=y_train, cmap='viridis', s=15)
+ax1.set_title("Training Data (3D)")
+ax1.set_xlabel("X")
+ax1.set_ylabel("Y")
+ax1.set_zlabel("Z")
+
+ax2 = fig.add_subplot(122, projection='3d')
+ax2.scatter(X_test[:, 0], X_test[:, 1], X_test[:, 2], c=y_test, cmap='viridis', s=15)
+ax2.set_title("Test Data (3D)")
+ax2.set_xlabel("X")
+ax2.set_ylabel("Y")
+ax2.set_zlabel("Z")
+
+plt.tight_layout()
+plt.savefig(os.path.join(SAVE_DIR, "01_3d_train_test.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+
+
+# 可视化：训练集二维投影
+
+fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+
+axes[0].scatter(X_train[:, 0], X_train[:, 1], c=y_train, cmap='viridis', s=10)
+axes[0].set_title("Projection: X-Y")
+axes[0].set_xlabel("X")
+axes[0].set_ylabel("Y")
+axes[0].grid(alpha=0.3)
+
+axes[1].scatter(X_train[:, 0], X_train[:, 2], c=y_train, cmap='viridis', s=10)
+axes[1].set_title("Projection: X-Z")
+axes[1].set_xlabel("X")
+axes[1].set_ylabel("Z")
+axes[1].grid(alpha=0.3)
+
+axes[2].scatter(X_train[:, 1], X_train[:, 2], c=y_train, cmap='viridis', s=10)
+axes[2].set_title("Projection: Y-Z")
+axes[2].set_xlabel("Y")
+axes[2].set_ylabel("Z")
+axes[2].grid(alpha=0.3)
+
+plt.tight_layout()
+plt.savefig(os.path.join(SAVE_DIR, "02_2d_projections.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+
+
+# 定义模型
+
+models = {
+    "Decision Tree": DecisionTreeClassifier(
+        max_depth=5,
+        random_state=42
+    ),
+
+    "AdaBoost + DT": AdaBoostClassifier(
+        estimator=DecisionTreeClassifier(max_depth=2, random_state=42),
+        n_estimators=100,
+        learning_rate=0.8,
+        algorithm="SAMME",
+        random_state=42
+    ),
+
+    "SVM (linear)": Pipeline([
+        ("scaler", StandardScaler()),
+        ("svc", SVC(kernel="linear", C=1.0))
+    ]),
+
+    "SVM (rbf)": Pipeline([
+        ("scaler", StandardScaler()),
+        ("svc", SVC(kernel="rbf", C=1.0, gamma="scale"))
+    ]),
+
+    "SVM (poly)": Pipeline([
+        ("scaler", StandardScaler()),
+        ("svc", SVC(kernel="poly", degree=3, C=1.0, gamma="scale"))
+    ])
+}
+
+
+
+# 训练与评估
+
+results = []
+
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    y_pred = model.predict(X_test)
+
+    acc = accuracy_score(y_test, y_pred)
+    prec = precision_score(y_test, y_pred)
+    rec = recall_score(y_test, y_pred)
+    f1 = f1_score(y_test, y_pred)
+    cm = confusion_matrix(y_test, y_pred)
+
+    results.append({
+        "Model": name,
+        "Accuracy": acc,
+        "Precision": prec,
+        "Recall": rec,
+        "F1-score": f1,
+        "ConfusionMatrix": cm,
+        "Predictions": y_pred
+    })
+
+    print("=" * 60)
+    print(f"Model: {name}")
+    print(f"Accuracy : {acc:.4f}")
+    print(f"Precision: {prec:.4f}")
+    print(f"Recall   : {rec:.4f}")
+    print(f"F1-score : {f1:.4f}")
+    print("Confusion Matrix:")
+    print(cm)
+    print("\nClassification Report:")
+    print(classification_report(y_test, y_pred, digits=4))
+
+
+
+# 结果排序与汇总表
+
+results = sorted(results, key=lambda x: x["Accuracy"], reverse=True)
+
+print("\n" + "=" * 70)
+print("Summary of Results")
+print("=" * 70)
+print(f"{'Model':<18} {'Accuracy':>10} {'Precision':>10} {'Recall':>10} {'F1-score':>10}")
+print("-" * 70)
+for r in results:
+    print(
+        f"{r['Model']:<18} "
+        f"{r['Accuracy']:>10.4f} "
+        f"{r['Precision']:>10.4f} "
+        f"{r['Recall']:>10.4f} "
+        f"{r['F1-score']:>10.4f}"
+    )
+
+
+
+# 四指标柱状图
+
+model_names = [r["Model"] for r in results]
+accs = [r["Accuracy"] for r in results]
+precs = [r["Precision"] for r in results]
+recalls = [r["Recall"] for r in results]
+f1s = [r["F1-score"] for r in results]
+
+x = np.arange(len(model_names))
+width = 0.2
+
+plt.figure(figsize=(14, 6))
+plt.bar(x - 1.5 * width, accs, width, label='Accuracy')
+plt.bar(x - 0.5 * width, precs, width, label='Precision')
+plt.bar(x + 0.5 * width, recalls, width, label='Recall')
+plt.bar(x + 1.5 * width, f1s, width, label='F1-score')
+
+plt.xticks(x, model_names, rotation=20)
+plt.ylim(0.5, 1.05)
+plt.ylabel("Score")
+plt.title("Performance Comparison of Different Classifiers")
+plt.legend()
+plt.grid(axis='y', linestyle='--', alpha=0.4)
+
+for i, v in enumerate(accs):
+    plt.text(i - 1.5 * width, v + 0.01, f"{v:.3f}", ha='center', fontsize=8)
+for i, v in enumerate(precs):
+    plt.text(i - 0.5 * width, v + 0.01, f"{v:.3f}", ha='center', fontsize=8)
+for i, v in enumerate(recalls):
+    plt.text(i + 0.5 * width, v + 0.01, f"{v:.3f}", ha='center', fontsize=8)
+for i, v in enumerate(f1s):
+    plt.text(i + 1.5 * width, v + 0.01, f"{v:.3f}", ha='center', fontsize=8)
+
+plt.tight_layout()
+plt.savefig(os.path.join(SAVE_DIR, "03_performance_comparison.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+
+
+# 混淆矩阵图
+
+fig, axes = plt.subplots(2, 3, figsize=(14, 8))
+axes = axes.flatten()
+
+for idx, r in enumerate(results):
+    cm = r["ConfusionMatrix"]
+    ax = axes[idx]
+
+    ax.imshow(cm, cmap="Blues")
+    ax.set_title(r["Model"])
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("True label")
+    ax.set_xticks([0, 1])
+    ax.set_yticks([0, 1])
+    ax.set_xticklabels(["C0", "C1"])
+    ax.set_yticklabels(["C0", "C1"])
+
+    for i in range(cm.shape[0]):
+        for j in range(cm.shape[1]):
+            ax.text(j, i, cm[i, j], ha="center", va="center", fontsize=12)
+
+for j in range(len(results), len(axes)):
+    fig.delaxes(axes[j])
+
+fig.suptitle("Confusion Matrices of Different Models", fontsize=16)
+plt.tight_layout()
+plt.savefig(os.path.join(SAVE_DIR, "04_confusion_matrices.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+
+
+# 决策边界二维切片图（固定 z = 0）
+
+def plot_decision_boundary_slice(models, X_train, y_train, z_value=0.0):
+    x_min, x_max = X_train[:, 0].min() - 0.5, X_train[:, 0].max() + 0.5
+    y_min, y_max = X_train[:, 1].min() - 0.5, X_train[:, 1].max() + 0.5
+
+    xx, yy = np.meshgrid(
+        np.linspace(x_min, x_max, 300),
+        np.linspace(y_min, y_max, 300)
+    )
+    zz = np.full_like(xx, z_value)
+
+    grid_points = np.c_[xx.ravel(), yy.ravel(), zz.ravel()]
+
+    fig, axes = plt.subplots(2, 3, figsize=(15, 9))
+    axes = axes.flatten()
+
+    model_items = list(models.items())
+
+    for idx, (name, model) in enumerate(model_items):
+        ax = axes[idx]
+
+        Z = model.predict(grid_points)
+        Z = Z.reshape(xx.shape)
+
+        ax.contourf(xx, yy, Z, alpha=0.35, cmap='viridis')
+        ax.scatter(
+            X_train[:, 0], X_train[:, 1],
+            c=y_train, cmap='viridis', s=12, edgecolors='k', linewidths=0.2
+        )
+
+        ax.set_title(f"{name}\nDecision Slice at z={z_value}")
+        ax.set_xlabel("X")
+        ax.set_ylabel("Y")
+        ax.grid(alpha=0.3)
+
+    for j in range(len(model_items), len(axes)):
+        fig.delaxes(axes[j])
+
+    fig.suptitle("Decision Boundary Slices of Different Models", fontsize=16)
+    plt.tight_layout()
+    plt.savefig(os.path.join(SAVE_DIR, "05_decision_boundary_slice.png"), dpi=300, bbox_inches="tight")
+    plt.show()
+
+
+plot_decision_boundary_slice(models, X_train, y_train, z_value=0.0)
+
+
+
